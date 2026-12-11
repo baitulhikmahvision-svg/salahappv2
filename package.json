@@ -1,0 +1,10 @@
+{
+  "name": "baitul-hikmah-salah-tracker",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Salah tracker PWA for Baitul Hikmah (Al Khuwair Branch)",
+  "dependencies": {
+    "web-push": "^3.6.7"
+  }
+}
