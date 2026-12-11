@@ -13,21 +13,22 @@ const fraunces = Fraunces({
 });
 
 export const metadata: Metadata = {
-  title: "Salah Tracker · Baitul Hikmah",
-  description: "Daily salah tracker for Baitul Hikmah, Al Khuwair Branch",
-  applicationName: "Salah Tracker",
+  title: "Baitul Hikmah",
+  description: "Salah, attendance, books, and messages for Baitul Hikmah branches",
+  applicationName: "Baitul Hikmah",
   icons: { icon: "/logo.png", apple: "/logo.png" },
   appleWebApp: {
     capable: true,
-    title: "Salah Tracker",
-    statusBarStyle: "default",
+    title: "Baitul Hikmah",
+    statusBarStyle: "black-translucent",
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#f3efe4",
+  themeColor: "#004838",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -36,7 +37,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full bg-background text-foreground">
         {children}
         <noscript className="block px-4 py-6 text-center">
-          Please enable JavaScript to use the Salah Tracker.
+          Please enable JavaScript to use Baitul Hikmah.
         </noscript>
       </body>
     </html>

@@ -1,25 +1,30 @@
 import "server-only";
 
-import { randomUUID } from "node:crypto";
-import { generateCode, hashSecret, normalizeCode, verifySecret } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { isLoggableDate, labelForIso, muscatToday } from "@/lib/dates";
+import { isIsoDate, isLoggableDate, labelForIso, muscatToday } from "@/lib/dates";
 import { ApiError } from "@/lib/http";
 import { computePrayers } from "@/lib/prayer";
 import {
   PRAYER_KEYS,
   STATUS_KEYS,
+  type AttendanceReportRow,
   type LogMap,
   type PrayerKey,
   type PrayerSlot,
-  type RosterStudent,
+  type SalahReportRow,
   type SalahStatus,
 } from "@/lib/types";
 
 type OffsetRow = { prayer: string; offset_minutes: number };
 type LogRow = { prayer: string; status: string };
-type StudentRow = { id: string; name: string; active: boolean };
-type BoardJoin = { id: string; name: string; active: boolean; prayer: string | null; status: string | null };
+type BoardJoin = {
+  id: string;
+  name: string;
+  active: boolean;
+  student_id: string | null;
+  prayer: string | null;
+  status: string | null;
+};
 
 function isPrayer(value: string): value is PrayerKey {
   return (PRAYER_KEYS as readonly string[]).includes(value);
@@ -33,13 +38,11 @@ function emptyOffsets(): Record<PrayerKey, number> {
   return { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 };
 }
 
-export async function presidentExists(): Promise<boolean> {
-  const rows = await sql<{ id: number }>("select id from president where id = 1");
-  return rows.length > 0;
-}
-
-export async function loadOffsets(): Promise<Record<PrayerKey, number>> {
-  const rows = await sql<OffsetRow>("select prayer, offset_minutes from settings");
+export async function loadOffsets(branchId: string): Promise<Record<PrayerKey, number>> {
+  const rows = await sql<OffsetRow>(
+    "select prayer, offset_minutes from branch_settings where branch_id = $1",
+    [branchId],
+  );
   const offsets = emptyOffsets();
   for (const row of rows) {
     if (isPrayer(row.prayer)) offsets[row.prayer] = Number(row.offset_minutes) || 0;
@@ -47,21 +50,9 @@ export async function loadOffsets(): Promise<Record<PrayerKey, number>> {
   return offsets;
 }
 
-export async function prayersFor(iso: string): Promise<PrayerSlot[]> {
-  return computePrayers(iso, await loadOffsets());
-}
-
-export async function activeStudents(): Promise<{ id: string; name: string }[]> {
-  return sql<{ id: string; name: string }>(
-    "select id, name from students where active = true order by created_at asc, name asc",
-  );
-}
-
-export async function allStudents(): Promise<RosterStudent[]> {
-  const rows = await sql<StudentRow>(
-    "select id, name, active from students order by created_at asc, name asc",
-  );
-  return rows.map((row) => ({ id: row.id, name: row.name, active: Boolean(row.active) }));
+export async function prayersFor(iso: string, branchId: string | null): Promise<PrayerSlot[]> {
+  const offsets = branchId ? await loadOffsets(branchId) : emptyOffsets();
+  return computePrayers(iso, offsets);
 }
 
 function mapLogs(rows: LogRow[]): LogMap {
@@ -70,6 +61,13 @@ function mapLogs(rows: LogRow[]): LogMap {
     if (isPrayer(row.prayer) && isStatus(row.status)) logs[row.prayer] = row.status;
   }
   return logs;
+}
+
+export async function studentRecordId(userId: string): Promise<string> {
+  const rows = await sql<{ student_id: string | null }>("select student_id from users where id = $1", [userId]);
+  const id = rows[0]?.student_id;
+  if (!id) throw new ApiError(400, "This student record is not ready.");
+  return id;
 }
 
 export async function logsFor(studentId: string, iso: string): Promise<LogMap> {
@@ -86,74 +84,6 @@ export function assertLoggable(iso: string): string {
   return iso;
 }
 
-export async function createPresident(passwordHash: string): Promise<boolean> {
-  const rows = await sql<{ id: number }>(
-    "insert into president (id, password_hash) values (1, $1) on conflict (id) do nothing returning id",
-    [passwordHash],
-  );
-  return rows.length > 0;
-}
-
-export async function presidentHash(): Promise<string | null> {
-  const rows = await sql<{ password_hash: string }>("select password_hash from president where id = 1");
-  return rows[0]?.password_hash ?? null;
-}
-
-export async function setPresidentHash(passwordHash: string): Promise<void> {
-  await sql("update president set password_hash = $1 where id = 1", [passwordHash]);
-}
-
-export async function findStudent(id: string): Promise<{ id: string; name: string; code_hash: string; active: boolean } | null> {
-  const rows = await sql<{ id: string; name: string; code_hash: string; active: boolean }>(
-    "select id, name, code_hash, active from students where id = $1",
-    [id],
-  );
-  const row = rows[0];
-  if (!row) return null;
-  return { ...row, active: Boolean(row.active) };
-}
-
-export async function addStudent(name: string): Promise<{ id: string; name: string; code: string }> {
-  const existing = await sql<{ id: string }>(
-    "select id from students where lower(name) = lower($1) and active = true",
-    [name],
-  );
-  if (existing.length > 0) throw new ApiError(409, "An active student with that name is already on the list.");
-  const count = await sql<{ count: string }>("select count(*)::text as count from students");
-  if (Number(count[0]?.count ?? 0) >= 500) throw new ApiError(400, "The roster is full.");
-  const code = generateCode();
-  const id = randomUUID();
-  await sql("insert into students (id, name, code_hash) values ($1, $2, $3)", [
-    id,
-    name,
-    await hashSecret(normalizeCode(code)),
-  ]);
-  return { id, name, code };
-}
-
-export async function resetStudentCode(id: string): Promise<string> {
-  const student = await findStudent(id);
-  if (!student) throw new ApiError(404, "That student is not on the list.");
-  const code = generateCode();
-  await sql("update students set code_hash = $1 where id = $2", [await hashSecret(normalizeCode(code)), id]);
-  await sql("delete from sessions where student_id = $1", [id]);
-  return code;
-}
-
-export async function setStudentActive(id: string, active: boolean): Promise<void> {
-  const student = await findStudent(id);
-  if (!student) throw new ApiError(404, "That student is not on the list.");
-  if (active) {
-    const clash = await sql<{ id: string }>(
-      "select id from students where lower(name) = lower($1) and active = true and id <> $2",
-      [student.name, id],
-    );
-    if (clash.length > 0) throw new ApiError(409, "An active student with that name is already on the list.");
-  }
-  await sql("update students set active = $1 where id = $2", [active, id]);
-  if (!active) await sql("delete from sessions where student_id = $1", [id]);
-}
-
 export async function saveLog(studentId: string, iso: string, prayer: PrayerKey, status: SalahStatus): Promise<void> {
   await sql(
     `insert into logs (student_id, log_date, prayer, status)
@@ -164,23 +94,27 @@ export async function saveLog(studentId: string, iso: string, prayer: PrayerKey,
   );
 }
 
-export async function saveOffsets(offsets: Record<PrayerKey, number>): Promise<void> {
+export async function saveOffsets(branchId: string, offsets: Record<PrayerKey, number>): Promise<void> {
   for (const prayer of PRAYER_KEYS) {
     await sql(
-      `insert into settings (prayer, offset_minutes) values ($1, $2)
-       on conflict (prayer) do update set offset_minutes = excluded.offset_minutes`,
-      [prayer, offsets[prayer]],
+      `insert into branch_settings (branch_id, prayer, offset_minutes) values ($1, $2, $3)
+       on conflict (branch_id, prayer) do update set offset_minutes = excluded.offset_minutes`,
+      [branchId, prayer, offsets[prayer]],
     );
   }
 }
 
-export async function boardFor(iso: string): Promise<{ id: string; name: string; active: boolean; logs: LogMap }[]> {
+export async function boardFor(
+  iso: string,
+  branchId: string,
+): Promise<{ id: string; name: string; active: boolean; logs: LogMap }[]> {
   const rows = await sql<BoardJoin>(
-    `select s.id, s.name, s.active, l.prayer, l.status
-     from students s
-     left join logs l on l.student_id = s.id and l.log_date = $1
-     order by s.created_at asc, s.name asc`,
-    [iso],
+    `select u.id, u.display_name as name, u.active, u.student_id, l.prayer, l.status
+     from users u
+     left join logs l on l.student_id = u.student_id and l.log_date = $1
+     where u.role = 'student' and u.branch_id = $2
+     order by u.display_name asc`,
+    [iso, branchId],
   );
   const byId = new Map<string, { id: string; name: string; active: boolean; logs: LogMap }>();
   for (const row of rows) {
@@ -196,14 +130,130 @@ export async function boardFor(iso: string): Promise<{ id: string; name: string;
   return [...byId.values()];
 }
 
-export async function checkStudentCode(id: string, code: string): Promise<{ id: string; name: string }> {
-  const student = await findStudent(id);
-  if (!student || !student.active) throw new ApiError(401, "That code does not match this student.");
-  const ok = await verifySecret(code, student.code_hash);
-  if (!ok) throw new ApiError(401, "That code does not match this student.");
-  return { id: student.id, name: student.name };
-}
-
 export function dayPayload(iso: string, prayers: PrayerSlot[], logs: LogMap) {
   return { date: iso, dateLabel: labelForIso(iso), prayers, logs };
+}
+
+export function assertRange(from: string, to: string): { from: string; to: string } {
+  if (!isIsoDate(from) || !isIsoDate(to) || from > to) throw new ApiError(400, "Choose a valid date range.");
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`);
+  if (end - start > 366 * 24 * 60 * 60 * 1000) throw new ApiError(400, "Choose a range of one year or less.");
+  return { from, to };
+}
+
+function dayCount(from: string, to: string): number {
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`);
+  return Math.round((end - start) / 86_400_000) + 1;
+}
+
+export async function salahReport(from: string, to: string, branchId: string | null): Promise<SalahReportRow[]> {
+  const students = await sql<{ id: string; name: string; branch_name: string; student_id: string }>(
+    `select u.id, u.display_name as name, coalesce(b.name, '') as branch_name, u.student_id
+     from users u
+     left join branches b on b.id = u.branch_id
+     where u.role = 'student' and u.student_id is not null
+       and ($1::text is null or u.branch_id = $1)
+     order by b.name asc, u.display_name asc`,
+    [branchId],
+  );
+  const logs = await sql<{ student_id: string; status: string; count: string }>(
+    `select student_id, status, count(*)::text as count
+     from logs
+     where log_date >= $1 and log_date <= $2
+     group by student_id, status`,
+    [from, to],
+  );
+  const byStudent = new Map<string, Record<string, number>>();
+  for (const row of logs) {
+    const current = byStudent.get(row.student_id) ?? {};
+    current[row.status] = Number(row.count) || 0;
+    byStudent.set(row.student_id, current);
+  }
+  const expected = dayCount(from, to) * PRAYER_KEYS.length;
+  return students.map((student) => {
+    const counts = byStudent.get(student.student_id) ?? {};
+    const jamaah = counts.jamaah ?? 0;
+    const individual = counts.individual ?? 0;
+    const qaza = counts.qaza ?? 0;
+    const missed = counts.missed ?? 0;
+    return {
+      studentId: student.id,
+      name: student.name,
+      branchName: student.branch_name,
+      jamaah,
+      individual,
+      qaza,
+      missed,
+      unlogged: Math.max(0, expected - jamaah - individual - qaza - missed),
+    };
+  });
+}
+
+export async function attendanceReport(
+  from: string,
+  to: string,
+  branchId: string | null,
+): Promise<AttendanceReportRow[]> {
+  const rows = await sql<{
+    event_id: string;
+    title: string;
+    event_date: string;
+    branch_name: string;
+    student_name: string;
+    status: string | null;
+  }>(
+    `select e.id as event_id, e.title, e.event_date::text as event_date, b.name as branch_name,
+            u.display_name as student_name, m.status
+     from attendance_events e
+     join branches b on b.id = e.branch_id
+     join users u on u.role = 'student' and u.branch_id = e.branch_id
+     left join attendance_marks m on m.event_id = e.id and m.student_id = u.id
+     where e.event_date >= $1 and e.event_date <= $2
+       and ($3::text is null or e.branch_id = $3)
+     order by e.event_date asc, e.title asc, u.display_name asc`,
+    [from, to, branchId],
+  );
+  return rows.map((row) => ({
+    eventId: row.event_id,
+    title: row.title,
+    date: String(row.event_date).slice(0, 10),
+    branchName: row.branch_name,
+    studentName: row.student_name,
+    status: row.status ?? "unmarked",
+  }));
+}
+
+export async function studentHistory(userId: string): Promise<{
+  logs: { date: string; prayer: string; status: string }[];
+  attendance: { title: string; date: string; startTime: string; status: string }[];
+}> {
+  const studentId = await studentRecordId(userId);
+  const logs = await sql<{ date: string; prayer: string; status: string }>(
+    `select log_date::text as date, prayer, status
+     from logs where student_id = $1
+     order by log_date desc, prayer asc
+     limit 40`,
+    [studentId],
+  );
+  const attendance = await sql<{ title: string; date: string; start_time: string; status: string | null }>(
+    `select e.title, e.event_date::text as date, e.start_time, m.status
+     from attendance_events e
+     join users u on u.id = $1
+     left join attendance_marks m on m.event_id = e.id and m.student_id = u.id
+     where e.branch_id = u.branch_id
+     order by e.event_date desc, e.start_time desc
+     limit 40`,
+    [userId],
+  );
+  return {
+    logs: logs.map((row) => ({ date: String(row.date).slice(0, 10), prayer: row.prayer, status: row.status })),
+    attendance: attendance.map((row) => ({
+      title: row.title,
+      date: String(row.date).slice(0, 10),
+      startTime: row.start_time,
+      status: row.status ?? "unmarked",
+    })),
+  };
 }

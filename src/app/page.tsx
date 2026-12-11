@@ -1,10 +1,10 @@
-import { Tracker } from "@/components/tracker";
+import { Desk } from "@/components/desk";
 
 export default function Home() {
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 py-5 sm:px-6 sm:py-8">
-      <h1 className="sr-only">Salah Tracker for Baitul Hikmah, Al Khuwair Branch</h1>
-      <Tracker />
+    <main className="flex min-h-dvh w-full flex-col">
+      <h1 className="sr-only">Baitul Hikmah school desk</h1>
+      <Desk />
     </main>
   );
 }

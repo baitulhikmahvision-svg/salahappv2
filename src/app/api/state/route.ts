@@ -1,28 +1,26 @@
 import { headers } from "next/headers";
+import { presidentExists, superExists } from "@/lib/accounts";
 import { viewerFromRequest } from "@/lib/auth";
 import { labelForIso, muscatToday } from "@/lib/dates";
 import { fail, json } from "@/lib/http";
-import { activeStudents, logsFor, prayersFor, presidentExists } from "@/lib/store";
+import { logsFor, prayersFor, studentRecordId } from "@/lib/store";
 
 export async function GET(request: Request) {
   try {
     await headers();
     const today = muscatToday();
-    const ready = await presidentExists();
+    const ready = await superExists();
+    const needsClaim = !ready && (await presidentExists());
     const viewer = ready ? await viewerFromRequest(request) : null;
-    const prayers = ready ? await prayersFor(today) : [];
-    const students = ready && !viewer ? await activeStudents() : [];
-    const logs = viewer?.role === "student" ? await logsFor(viewer.studentId, today) : {};
+    const prayers = viewer?.branchId ? await prayersFor(today, viewer.branchId) : [];
+    const logs =
+      viewer?.role === "student" ? await logsFor(await studentRecordId(viewer.id), today) : {};
     return json({
       ready,
-      viewer: viewer
-        ? viewer.role === "president"
-          ? { role: "president" }
-          : { role: "student", name: viewer.name }
-        : null,
+      needsClaim,
+      viewer,
       today,
       dateLabel: labelForIso(today),
-      students,
       prayers,
       logs,
     });

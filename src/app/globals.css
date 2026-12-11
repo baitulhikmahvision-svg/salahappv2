@@ -49,24 +49,24 @@
 }
 
 :root {
-  --background: #f3efe4;
-  --foreground: #1c2b22;
-  --card: #fffcf7;
-  --card-foreground: #1c2b22;
-  --popover: #fffcf7;
-  --popover-foreground: #1c2b22;
-  --primary: #1f6b3a;
-  --primary-foreground: #f7f3e8;
+  --background: #f7f4ee;
+  --foreground: #1c241c;
+  --card: #ffffff;
+  --card-foreground: #1c241c;
+  --popover: #ffffff;
+  --popover-foreground: #1c241c;
+  --primary: #004838;
+  --primary-foreground: #f7f4ee;
   --secondary: #efe6cf;
-  --secondary-foreground: #1c2b22;
-  --muted: #efe8d8;
-  --muted-foreground: #5c675c;
-  --accent: #f3e2b0;
-  --accent-foreground: #1c2b22;
+  --secondary-foreground: #1c241c;
+  --muted: #efeae0;
+  --muted-foreground: #4d5a52;
+  --accent: #f4e4b4;
+  --accent-foreground: #1c241c;
   --destructive: #9c3b2e;
-  --border: #e2d8c4;
-  --input: #d9ceb8;
-  --ring: #1f6b3a;
+  --border: #e4ddd0;
+  --input: #d5cbb8;
+  --ring: #004838;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -126,5 +126,14 @@
   }
   html {
     @apply font-sans;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: white;
   }
 }

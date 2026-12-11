@@ -1,0 +1,60 @@
+import { headers } from "next/headers";
+import { cleanText, requireViewer } from "@/lib/auth";
+import { deleteBook, listBooks, readBook, saveBook } from "@/lib/desk";
+import { ApiError, fail, isRecord, json, readJson, refuseCrossSite } from "@/lib/http";
+import { NextResponse } from "next/server";
+
+export async function GET(request: Request) {
+  try {
+    await headers();
+    await requireViewer(request);
+    const id = new URL(request.url).searchParams.get("id");
+    if (!id) return json({ books: await listBooks() });
+    const book = await readBook(id);
+    const download = new URL(request.url).searchParams.get("download") === "1";
+    return new NextResponse(Buffer.from(book.bytes), {
+      headers: {
+        "content-type": "application/pdf",
+        "content-disposition": `${download ? "attachment" : "inline"}; filename="${book.filename}"`,
+        "cache-control": "private, no-store",
+      },
+    });
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function POST(request: Request) {
+  const blocked = refuseCrossSite(request);
+  if (blocked) return blocked;
+  try {
+    const viewer = await requireViewer(request);
+    if (viewer.role !== "super") throw new ApiError(403, "Only the super admin can upload a book.");
+    const form = await request.formData();
+    const title = cleanText(form.get("title"), 80);
+    const file = form.get("file");
+    if (!title) throw new ApiError(400, "Give the book a title of up to 80 characters.");
+    if (!(file instanceof File)) throw new ApiError(400, "Choose a PDF file.");
+    if (file.size > 8 * 1024 * 1024) throw new ApiError(400, "A PDF must be under 8 MB.");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await saveBook(title, file.name || "book.pdf", bytes);
+    return json({ ok: true });
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function DELETE(request: Request) {
+  const blocked = refuseCrossSite(request);
+  if (blocked) return blocked;
+  try {
+    const viewer = await requireViewer(request);
+    if (viewer.role !== "super") throw new ApiError(403, "Only the super admin can remove a book.");
+    const body = await readJson(request);
+    if (!isRecord(body) || typeof body.id !== "string") throw new ApiError(400, "Choose a book.");
+    await deleteBook(body.id);
+    return json({ ok: true });
+  } catch (error) {
+    return fail(error);
+  }
+}

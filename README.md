@@ -1,10 +1,12 @@
-# Salah Tracker
+# Baitul Hikmah
 
-Daily salah tracker for Baitul Hikmah, Al Khuwair branch.
+School desk for Baitul Hikmah branches. Students log salah, read messages from their branch admin, download books, see the 2027 calendar, and check their own attendance. A branch admin manages the students of one branch. The super admin creates branches and branch admins, uploads books, and can work in any branch.
 
-A student picks their name, enters a personal code, and logs each prayer as Jamaah, Individual, Qaza, or Missed. The president uses one password to see the branch, add students, and shift prayer times by a few minutes so they match the Oman Awqaf timetable.
+The first visit creates the super admin account. If an older president password is already stored, that password is required once, then a username and password replace it. Students who still have only a personal code need the super admin to give them a username before they can sign in.
 
-Prayer times are for Al Khuwair (23.585 N, 58.405 E): Fajr 18°, Isha 17°, Asr Shafi. While the page is open, the student can turn on a reminder at each prayer and again 30 minutes later if it is still not logged.
+Prayer times are for Al Khuwair (23.585 N, 58.405 E): Fajr 18°, Isha 17°, Asr Shafi. Each branch can shift those times by a few minutes. While the page is open, a student can turn on a reminder at each prayer and again 30 minutes later if it is still not logged.
+
+Books are PDF files kept in the database. Only the super admin can upload or remove them.
 
 ## Run locally
 
@@ -13,6 +15,6 @@ npm install
 npm run dev
 ```
 
-Open the app on port 3847. The first visit asks for the president password. Student names and logs stay in a local database folder named `.pglite`, which is not committed.
+Open the app on port 3847. Accounts and records stay in a local database folder named `.pglite`, which is not committed.
 
 When the app is published, it uses its own Postgres database instead.
