@@ -5,6 +5,7 @@ import { getUser } from "@/lib/accounts";
 import { sql } from "@/lib/db";
 import { isIsoDate } from "@/lib/dates";
 import { ApiError } from "@/lib/http";
+import { MAX_PDF_BYTES, MAX_PDF_LABEL } from "@/lib/limits";
 import {
   MARK_KEYS,
   type AnnouncementRow,
@@ -16,8 +17,6 @@ import {
   type ThreadRow,
   type Viewer,
 } from "@/lib/types";
-
-const MAX_PDF = 8 * 1024 * 1024;
 
 export async function listThreads(branchId: string | null): Promise<ThreadRow[]> {
   const rows = await sql<{
@@ -173,8 +172,11 @@ export async function listBooks(): Promise<BookRow[]> {
 }
 
 export async function saveBook(title: string, filename: string, bytes: Uint8Array): Promise<void> {
-  if (bytes.byteLength < 5 || bytes.byteLength > MAX_PDF) {
-    throw new ApiError(400, "A PDF must be under 8 MB.");
+  if (bytes.byteLength > MAX_PDF_BYTES) {
+    throw new ApiError(400, `A PDF must be ${MAX_PDF_LABEL} or smaller.`);
+  }
+  if (bytes.byteLength < 5) {
+    throw new ApiError(400, "Upload a PDF file.");
   }
   const header = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3], bytes[4]);
   if (header !== "%PDF-") throw new ApiError(400, "Upload a PDF file.");

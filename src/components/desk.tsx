@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, removeBook, uploadBook } from "@/lib/client";
 import { addDays } from "@/lib/dates";
+import { formatBookSize, MAX_PDF_BYTES, MAX_PDF_LABEL } from "@/lib/limits";
 import {
   MARK_KEYS,
   MARK_LABELS,
@@ -1102,13 +1103,15 @@ function BooksScreen({ superAdmin }: { superAdmin: boolean }) {
   const [title, setTitle] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [fileKey, setFileKey] = useState(0);
   const [busy, setBusy] = useState(false);
 
   const reload = useCallback(() => {
     return api<{ books: BookRow[] }>("/api/books")
       .then((data) => {
         setBooks(data.books);
-        setError(null);
       })
       .catch((err: unknown) => setError(messageOf(err, "Books could not be loaded.")));
   }, []);
@@ -1117,22 +1120,70 @@ function BooksScreen({ superAdmin }: { superAdmin: boolean }) {
     void reload();
   }, [reload]);
 
+  function chooseFile(next: File | null) {
+    setNotice(null);
+    setFile(next);
+    if (!next) {
+      setError(null);
+      return;
+    }
+    const namedPdf = next.name.toLowerCase().endsWith(".pdf");
+    if (next.type && next.type !== "application/pdf" && !namedPdf) {
+      setError("Choose a PDF file.");
+      return;
+    }
+    if (!namedPdf && next.type !== "application/pdf") {
+      setError("Choose a PDF file.");
+      return;
+    }
+    if (next.size > MAX_PDF_BYTES) {
+      setError(`This file is ${formatBookSize(next.size)}. A PDF must be ${MAX_PDF_LABEL} or smaller.`);
+      return;
+    }
+    if (next.size < 5) {
+      setError("That file is empty. Choose a PDF file.");
+      return;
+    }
+    setError(null);
+    setNotice(`${next.name} is ${formatBookSize(next.size)} and ready to upload.`);
+  }
+
   async function upload(event: React.FormEvent) {
     event.preventDefault();
+    setNotice(null);
+    if (!title.trim()) {
+      setError("Give the book a title.");
+      return;
+    }
     if (!file) {
       setError("Choose a PDF file.");
       return;
     }
+    const namedPdf = file.name.toLowerCase().endsWith(".pdf") || file.type === "application/pdf";
+    if (!namedPdf) {
+      setError("Choose a PDF file.");
+      return;
+    }
+    if (file.size > MAX_PDF_BYTES) {
+      setError(`This file is ${formatBookSize(file.size)}. A PDF must be ${MAX_PDF_LABEL} or smaller.`);
+      return;
+    }
+    setError(null);
     setBusy(true);
+    setProgress(0);
+    const uploadedName = title.trim();
     try {
-      await uploadBook(title, file);
+      await uploadBook(title.trim(), file, setProgress);
       setTitle("");
       setFile(null);
+      setFileKey((value) => value + 1);
       await reload();
+      setNotice(`${uploadedName} was uploaded.`);
     } catch (err) {
       setError(messageOf(err, "The book could not be uploaded."));
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   }
 
@@ -1143,24 +1194,48 @@ function BooksScreen({ superAdmin }: { superAdmin: boolean }) {
         <form className="space-y-2 rounded-2xl bg-white p-4" onSubmit={(event) => void upload(event)}>
           <Input className="h-12" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Book title" aria-label="Book title" />
           <input
+            key={fileKey}
             className="block w-full text-sm"
             type="file"
-            accept="application/pdf"
+            accept="application/pdf,.pdf"
             aria-label="PDF file"
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            disabled={busy}
+            onChange={(event) => chooseFile(event.target.files?.[0] ?? null)}
           />
+          <p className="text-sm text-muted-foreground">PDF files up to {MAX_PDF_LABEL}.</p>
+          {busy ? (
+            <div className="space-y-1" role="status" aria-live="polite">
+              <p className="text-sm text-[#004838]">
+                {progress !== null && progress < 100
+                  ? `Uploading… ${progress}%`
+                  : "Upload received. Saving the book…"}
+              </p>
+              <div className="h-2 overflow-hidden rounded-full bg-[#e7efe9]">
+                <div className="h-full bg-[#004838] transition-[width]" style={{ width: `${progress ?? 0}%` }} />
+              </div>
+            </div>
+          ) : null}
           <Button className="h-12 w-full bg-[#d8a020] text-[#1c241c] hover:bg-[#c4921c]" type="submit" disabled={busy}>
             {busy ? "Uploading…" : "Upload PDF"}
           </Button>
         </form>
       ) : null}
-      {error ? <p className="text-sm text-[#8d3b32]">{error}</p> : null}
+      {notice ? (
+        <p className="rounded-2xl bg-white px-4 py-3 text-sm text-[#004838]" role="status" aria-live="polite">
+          {notice}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="rounded-2xl bg-white px-4 py-3 text-sm text-[#8d3b32]" role="alert">
+          {error}
+        </p>
+      ) : null}
       {books.length === 0 ? <p className="rounded-2xl bg-white px-4 py-3 text-sm">No books on the shelf yet.</p> : null}
       {books.map((book) => (
         <article key={book.id} className="rounded-2xl bg-white p-4">
           <h3 className="font-medium">{book.title}</h3>
           <p className="text-sm text-muted-foreground">
-            {book.filename} · {Math.max(1, Math.round(book.byteSize / 1024))} KB
+            {book.filename} · {formatBookSize(book.byteSize)}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <a className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm" href={`/api/books?id=${book.id}`} target="_blank" rel="noreferrer">

@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { cleanText, requireViewer } from "@/lib/auth";
 import { deleteBook, listBooks, readBook, saveBook } from "@/lib/desk";
 import { ApiError, fail, isRecord, json, readJson, readLimitedBody, refuseCrossSite } from "@/lib/http";
+import { MAX_PDF_BYTES, MAX_PDF_LABEL, MAX_PDF_REQUEST_BYTES } from "@/lib/limits";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
@@ -30,7 +31,15 @@ export async function POST(request: Request) {
   try {
     const viewer = await requireViewer(request);
     if (viewer.role !== "super") throw new ApiError(403, "Only the super admin can upload a book.");
-    const raw = await readLimitedBody(request, 8 * 1024 * 1024 + 64 * 1024);
+    let raw: Uint8Array;
+    try {
+      raw = await readLimitedBody(request, MAX_PDF_REQUEST_BYTES);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 413) {
+        throw new ApiError(413, `A PDF must be ${MAX_PDF_LABEL} or smaller.`);
+      }
+      throw error;
+    }
     const form = await new Response(Buffer.from(raw), {
       headers: { "content-type": request.headers.get("content-type") ?? "" },
     }).formData();
@@ -38,7 +47,8 @@ export async function POST(request: Request) {
     const file = form.get("file");
     if (!title) throw new ApiError(400, "Give the book a title of up to 80 characters.");
     if (!(file instanceof File)) throw new ApiError(400, "Choose a PDF file.");
-    if (file.size > 8 * 1024 * 1024) throw new ApiError(400, "A PDF must be under 8 MB.");
+    if (file.size > MAX_PDF_BYTES) throw new ApiError(400, `A PDF must be ${MAX_PDF_LABEL} or smaller.`);
+    if (file.size < 5) throw new ApiError(400, "Choose a PDF file.");
     const bytes = new Uint8Array(await file.arrayBuffer());
     await saveBook(title, file.name || "book.pdf", bytes);
     return json({ ok: true });

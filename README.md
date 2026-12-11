@@ -6,7 +6,7 @@ The first visit creates the super admin account. On the published app, that firs
 
 Prayer times are for Al Khuwair (23.585 N, 58.405 E): Fajr 18°, Isha 17°, Asr Shafi. Each branch can shift those times by a few minutes. While the page is open, a student can turn on a reminder at each prayer and again 30 minutes later if it is still not logged.
 
-Books are PDF files kept in the database. Only the super admin can upload or remove them.
+Books are PDF files kept in the database. Only the super admin can upload or remove them. A PDF can be up to 350 MB. The upload form shows the file size, upload progress, a confirmation when the book is saved, and an error if the file is rejected.
 
 ## Run locally
 
