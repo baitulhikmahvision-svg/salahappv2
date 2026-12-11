@@ -1,26 +1,18 @@
-# Baitul Hikmah Salah Tracker (Al Khuwair Branch)
+# Salah Tracker
 
-Students pick their name, enter their personal code, and log each prayer as
-Jamaah / Individual / Qaza / Missed. The President signs in with one password and sees everyone.
-Phones get a notification at every Muscat prayer time (and a nudge 30 min later if not logged).
-Data is stored in Supabase. The app runs on Netlify.
+Daily salah tracker for Baitul Hikmah, Al Khuwair branch.
 
-## Setup order
-1. Supabase  -> create project, run `supabase-setup.sql`, copy 2 values
-2. GitHub    -> upload this folder
-3. Netlify   -> import the repo, add 7 environment variables, deploy
-4. Share the link + each student's code (President -> Students tab)
+A student picks their name, enters a personal code, and logs each prayer as Jamaah, Individual, Qaza, or Missed. The president uses one password to see the branch, add students, and shift prayer times by a few minutes so they match the Oman Awqaf timetable.
 
-## Environment variables (Netlify -> Site configuration -> Environment variables)
-SUPABASE_URL, SUPABASE_SERVICE_KEY   (from Supabase)
-TOKEN_SECRET, ADMIN_PASSWORD, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT   (see PRIVATE-netlify-keys.txt)
+Prayer times are for Al Khuwair (23.585 N, 58.405 E): Fajr 18°, Isha 17°, Asr Shafi. While the page is open, the student can turn on a reminder at each prayer and again 30 minutes later if it is still not logged.
 
-IMPORTANT: never change TOKEN_SECRET afterwards - it generates every student's code.
-The Supabase SERVICE key is secret: only ever paste it into Netlify, never share it.
+## Run locally
 
-## Prayer times
-Calculated for Al Khuwair (Fajr 18 deg, Isha 17 deg). President -> Settings: add/subtract minutes per prayer
-to match the official Oman Awqaf timetable. Reminders follow it.
+```bash
+npm install
+npm run dev
+```
 
-## Adding a student later
-Add the name at the END of the list in netlify/functions/lib/roster.mjs and redeploy. Never reorder.
+Open the app on port 3847. The first visit asks for the president password. Student names and logs stay in a local database folder named `.pglite`, which is not committed.
+
+When the app is published, it uses its own Postgres database instead.
