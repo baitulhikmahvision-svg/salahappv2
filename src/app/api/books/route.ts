@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { cleanText, requireViewer } from "@/lib/auth";
 import { deleteBook, listBooks, readBook, saveBook } from "@/lib/desk";
-import { ApiError, fail, isRecord, json, readJson, refuseCrossSite } from "@/lib/http";
+import { ApiError, fail, isRecord, json, readJson, readLimitedBody, refuseCrossSite } from "@/lib/http";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
@@ -30,7 +30,10 @@ export async function POST(request: Request) {
   try {
     const viewer = await requireViewer(request);
     if (viewer.role !== "super") throw new ApiError(403, "Only the super admin can upload a book.");
-    const form = await request.formData();
+    const raw = await readLimitedBody(request, 8 * 1024 * 1024 + 64 * 1024);
+    const form = await new Response(Buffer.from(raw), {
+      headers: { "content-type": request.headers.get("content-type") ?? "" },
+    }).formData();
     const title = cleanText(form.get("title"), 80);
     const file = form.get("file");
     if (!title) throw new ApiError(400, "Give the book a title of up to 80 characters.");

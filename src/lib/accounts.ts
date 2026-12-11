@@ -6,6 +6,7 @@ import {
   cleanName,
   cleanPassword,
   cleanUsername,
+  dropOtherSessions,
   dropSessions,
   generatePassword,
   hashSecret,
@@ -66,11 +67,16 @@ export async function createSuper(username: string, password: string, displayNam
   if (await superExists()) throw new ApiError(409, "The super admin account is already set.");
   if (await usernameTaken(username)) throw new ApiError(409, "That username is already used.");
   const id = randomUUID();
-  await sql(
-    `insert into users (id, role, username, password_hash, display_name)
-     values ($1, 'super', $2, $3, $4)`,
-    [id, username, await hashSecret(password), displayName],
-  );
+  try {
+    await sql(
+      `insert into users (id, role, username, password_hash, display_name)
+       values ($1, 'super', $2, $3, $4)`,
+      [id, username, await hashSecret(password), displayName],
+    );
+  } catch (error) {
+    if (await superExists()) throw new ApiError(409, "The super admin account is already set.");
+    throw error;
+  }
   return id;
 }
 
@@ -254,13 +260,19 @@ export async function moveStudent(id: string, branchId: string): Promise<void> {
   await sql("update users set branch_id = $1 where id = $2", [branchId, id]);
 }
 
-export async function changeOwnPassword(userId: string, current: string, next: string): Promise<void> {
+export async function changeOwnPassword(
+  userId: string,
+  current: string,
+  next: string,
+  request: Request,
+): Promise<void> {
   const user = await getUser(userId);
   if (!user) throw new ApiError(401, "Sign in to continue.");
   if (!(await verifySecret(current, user.password_hash))) {
     throw new ApiError(401, "The current password is not right.");
   }
   await sql("update users set password_hash = $1 where id = $2", [await hashSecret(next), userId]);
+  await dropOtherSessions(userId, request);
 }
 
 export async function legacyStudents(): Promise<{ id: string; name: string; active: boolean }[]> {

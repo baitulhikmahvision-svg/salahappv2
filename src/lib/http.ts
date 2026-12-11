@@ -38,9 +38,40 @@ export function refuseCrossSite(request: Request): NextResponse | null {
   return null;
 }
 
+export async function readLimitedBody(request: Request, limit: number): Promise<Uint8Array> {
+  const declared = request.headers.get("content-length");
+  if (declared !== null && declared !== "") {
+    const length = Number(declared);
+    if (!Number.isFinite(length) || length < 0 || length > limit) {
+      throw new ApiError(413, "That request is too large.");
+    }
+  }
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => undefined);
+      throw new ApiError(413, "That request is too large.");
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
 export async function readJson(request: Request): Promise<unknown> {
-  const text = await request.text();
-  if (text.length > 8_000) throw new ApiError(413, "That request is too large.");
+  const bytes = await readLimitedBody(request, 8_000);
+  const text = new TextDecoder().decode(bytes);
   if (!text.trim()) throw new ApiError(400, "The request was empty.");
   try {
     return JSON.parse(text) as unknown;

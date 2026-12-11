@@ -11,7 +11,7 @@ export async function POST(request: Request) {
     if (!isRecord(body) || typeof body.current !== "string") {
       throw new ApiError(400, "Send the current password and a new one.");
     }
-    await changeOwnPassword(viewer.id, body.current, requirePassword(body.next));
+    await changeOwnPassword(viewer.id, body.current, requirePassword(body.next), request);
     return json({ ok: true });
   } catch (error) {
     return fail(error);

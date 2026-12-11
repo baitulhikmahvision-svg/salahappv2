@@ -6,8 +6,9 @@ import { assertRange, attendanceReport, salahReport } from "@/lib/store";
 import type { AttendanceReportRow, SalahReportRow } from "@/lib/types";
 
 function csvCell(value: string | number): string {
-  const text = String(value);
-  if (/[",\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+  let text = String(value);
+  if (/^[\s]*[=+\-@\t\r]/.test(text) || /^[=+\-@]/.test(text)) text = `'${text}`;
+  if (/[",\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
   return text;
 }
 

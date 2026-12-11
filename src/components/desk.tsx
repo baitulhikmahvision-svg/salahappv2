@@ -118,16 +118,25 @@ export function Desk() {
       </div>
     );
   }
-  if (!state.ready) return <SetupCard needsClaim={state.needsClaim} onDone={() => void load()} />;
+  if (!state.ready) return <SetupCard needsClaim={state.needsClaim} needsSetupCode={state.needsSetupCode} onDone={() => void load()} />;
   if (!state.viewer) return <LoginCard onDone={() => void load()} />;
   return <SignedIn state={state} viewer={state.viewer} onReload={() => void load()} />;
 }
 
-function SetupCard({ needsClaim, onDone }: { needsClaim: boolean; onDone: () => void }) {
+function SetupCard({
+  needsClaim,
+  needsSetupCode,
+  onDone,
+}: {
+  needsClaim: boolean;
+  needsSetupCode: boolean;
+  onDone: () => void;
+}) {
   const [name, setName] = useState("Super admin");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
+  const [setupCode, setSetupCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -136,7 +145,7 @@ function SetupCard({ needsClaim, onDone }: { needsClaim: boolean; onDone: () => 
     setBusy(true);
     setError(null);
     try {
-      await api("/api/setup", { name, username, password, currentPassword });
+      await api("/api/setup", { name, username, password, currentPassword, setupCode });
       onDone();
     } catch (err) {
       setError(messageOf(err, "The account could not be created."));
@@ -153,6 +162,18 @@ function SetupCard({ needsClaim, onDone }: { needsClaim: boolean; onDone: () => 
           : "The first account creates branches, branch admins, and the book shelf."}
       </p>
       <form className="mt-4 space-y-3" onSubmit={(event) => void submit(event)}>
+        {needsSetupCode ? (
+          <Field label="Setup code" id="setup-code">
+            <Input
+              id="setup-code"
+              className="h-12"
+              type="password"
+              value={setupCode}
+              onChange={(event) => setSetupCode(event.target.value)}
+              autoComplete="off"
+            />
+          </Field>
+        ) : null}
         {needsClaim ? (
           <Field label="Current president password" id="current-password">
             <Input

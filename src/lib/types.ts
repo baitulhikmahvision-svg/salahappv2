@@ -53,6 +53,7 @@ export type Viewer = {
 export type AppState = {
   ready: boolean;
   needsClaim: boolean;
+  needsSetupCode: boolean;
   viewer: Viewer | null;
   today: string;
   dateLabel: string;

@@ -137,6 +137,91 @@ export async function dropSessions(userId: string): Promise<void> {
   await sql("delete from user_sessions where user_id = $1", [userId]);
 }
 
+export async function dropOtherSessions(userId: string, request: Request): Promise<void> {
+  const token = readSessionCookie(request);
+  if (!token) {
+    await dropSessions(userId);
+    return;
+  }
+  const tokenHash = createHash("sha256").update(token).digest("base64url");
+  await sql("delete from user_sessions where user_id = $1 and token_hash <> $2", [userId, tokenHash]);
+}
+
+export function sameSecret(given: string, expected: string): boolean {
+  const left = createHash("sha256").update(given).digest();
+  const right = createHash("sha256").update(expected).digest();
+  return timingSafeEqual(left, right);
+}
+
+const DUMMY_HASH = "scrypt$tzR-aay996bUn3Tjc6nFew$8-XOVLkE7hYKVawJdWJ4kkD-sqTysR94FgKPJxzCofQ";
+
+export async function verifyLoginSecret(secret: string, stored: string | null): Promise<boolean> {
+  if (!stored) {
+    await verifySecret(secret, DUMMY_HASH);
+    return false;
+  }
+  return verifySecret(secret, stored);
+}
+
+function clientAddress(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  const address = forwarded?.split(",")[0]?.trim() || request.headers.get("x-real-ip")?.trim() || "unknown";
+  return address.slice(0, 80);
+}
+
+export async function assertAttemptsAllowed(keys: string[]): Promise<void> {
+  for (const key of keys) {
+    const rows = await sql<{ locked_until: string | null }>(
+      "select locked_until::text as locked_until from login_attempts where attempt_key = $1",
+      [key],
+    );
+    const lockedUntil = rows[0]?.locked_until;
+    if (lockedUntil && Date.parse(lockedUntil) > Date.now()) {
+      throw new ApiError(429, "Too many sign-in attempts. Try again later.");
+    }
+  }
+}
+
+export async function recordAttemptFailure(key: string, limit: number): Promise<void> {
+  await sql(
+    `insert into login_attempts (attempt_key, failures, locked_until, updated_at)
+     values ($1, 1, case when 1 >= $2 then now() + interval '15 minutes' else null end, now())
+     on conflict (attempt_key) do update set
+       failures = case
+         when login_attempts.updated_at < now() - interval '15 minutes' then 1
+         else login_attempts.failures + 1
+       end,
+       locked_until = case
+         when (
+           case
+             when login_attempts.updated_at < now() - interval '15 minutes' then 1
+             else login_attempts.failures + 1
+           end
+         ) >= $2 then now() + interval '15 minutes'
+         else login_attempts.locked_until
+       end,
+       updated_at = now()`,
+    [key, limit],
+  );
+}
+
+export async function clearAttemptFailures(key: string): Promise<void> {
+  await sql("delete from login_attempts where attempt_key = $1", [key]);
+}
+
+export function loginAttemptKeys(request: Request, role: string, username: string): { user: string; ip: string } {
+  return {
+    user: `user:${role}:${username}`.slice(0, 120),
+    ip: `ip:${clientAddress(request)}`,
+  };
+}
+
+export async function noteLoginFailure(keys: { user: string; ip: string }): Promise<void> {
+  await recordAttemptFailure(keys.user, 5);
+  await recordAttemptFailure(keys.ip, 20);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+}
+
 export function canManageBranch(viewer: Viewer, branchId: string): boolean {
   if (viewer.role === "super") return true;
   return viewer.role === "branch_admin" && viewer.branchId === branchId;
